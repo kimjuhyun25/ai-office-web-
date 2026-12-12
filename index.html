@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>AI 비서실 · 피클 × 메타 뮤즈</title>
+  <meta name="description" content="피클과 메타 뮤즈가 함께 답하는 나의 AI 비서실" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#1f2937" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- 로그인 게이트 -->
+  <section id="login-screen" class="login" aria-labelledby="login-title">
+    <div class="login__card">
+      <div class="login__mark" aria-hidden="true">🤖</div>
+      <h1 id="login-title">AI 비서실</h1>
+      <p class="login__sub">피클(Pickle) × 메타 뮤즈(Meta Muse)<br />4·6·8턴 자동 회의</p>
+      <div id="gsi-button" class="login__gsi"></div>
+      <p id="login-status" class="login__status" role="status" aria-live="polite">Google 계정으로 로그인해 주세요.</p>
+      <p id="login-setup" class="login__setup" hidden>
+        <strong>설정이 필요해요.</strong><br />
+        <code>config.js</code>에 Google 클라이언트 ID와 Render 주소를 넣어 주세요.
+      </p>
+      <p class="login__foot">허용된 계정만 들어올 수 있습니다.<br />세션은 이 탭을 닫으면 사라집니다.</p>
+    </div>
+  </section>
+
+  <!-- 앱 -->
+  <div id="app-screen" class="app" hidden>
+    <header class="topbar">
+      <div class="topbar__brand">
+        <span class="topbar__logo" aria-hidden="true">🤖</span>
+        <div>
+          <h1>AI 비서실</h1>
+          <p id="user-chip" class="topbar__user">—</p>
+        </div>
+      </div>
+      <div class="topbar__actions">
+        <span id="sync-dot" class="sync-dot" title="동기화 상태" aria-hidden="true"></span>
+        <button id="refresh-btn" type="button" class="icon-btn" title="새로고침" aria-label="새로고침">⟳</button>
+        <button id="logout-btn" type="button" class="text-btn">로그아웃</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="화면 선택">
+      <button id="tab-desk" class="tab is-active" role="tab" aria-selected="true" aria-controls="panel-desk" type="button">
+        🗂️ 비서실 지시
+      </button>
+      <button id="tab-chat" class="tab" role="tab" aria-selected="false" aria-controls="panel-chat" type="button">
+        💬 에이전트 채팅방
+      </button>
+    </nav>
+
+    <main class="main">
+      <!-- 1. 비서실 지시 -->
+      <section id="panel-desk" class="panel is-active" role="tabpanel" aria-labelledby="tab-desk">
+        <div class="panel__head">
+          <h2>비서실 지시</h2>
+          <p>한 번 묻고 한 번 답합니다. 답변이 화면에 나타나면 자동으로 읽음 처리됩니다.</p>
+        </div>
+
+        <form id="desk-form" class="composer composer--desk" autocomplete="off">
+          <div class="target" role="group" aria-label="대상 선택">
+            <button type="button" class="target__btn is-active" data-target="muse" aria-pressed="true">
+              <span class="dot dot--muse" aria-hidden="true"></span> 메타 뮤즈
+            </button>
+            <button type="button" class="target__btn" data-target="pickle" aria-pressed="false">
+              <span class="dot dot--pickle" aria-hidden="true"></span> 피클AI
+            </button>
+          </div>
+          <label class="sr-only" for="desk-input">지시 내용</label>
+          <textarea id="desk-input" rows="3" maxlength="4000" placeholder="메타 뮤즈에게 지시할 내용을 적어 주세요…"></textarea>
+          <div class="composer__row">
+            <span id="desk-hint" class="composer__hint">기획·아이디어는 뮤즈, 실행은 피클에게.</span>
+            <button id="desk-send" type="submit" class="send-btn">보내기</button>
+          </div>
+        </form>
+
+        <div class="desk-list-head">
+          <h3>지시와 답변</h3>
+          <span id="desk-count" class="muted">0건</span>
+        </div>
+        <div id="desk-list" class="desk-list" aria-live="polite"></div>
+        <p id="desk-empty" class="empty">아직 지시가 없습니다. 위에서 첫 지시를 보내 보세요.</p>
+      </section>
+
+      <!-- 2. 에이전트 채팅방 -->
+      <section id="panel-chat" class="panel" role="tabpanel" aria-labelledby="tab-chat" hidden>
+        <div class="chat-head">
+          <div class="chat-head__text">
+            <h2>에이전트 채팅방</h2>
+            <p id="meeting-banner" class="meeting-banner" hidden></p>
+          </div>
+          <div class="chat-head__tools">
+            <button id="clear-btn" type="button" class="chip-btn" title="화면에서만 정리합니다">🧹 정리</button>
+            <button id="undo-btn" type="button" class="chip-btn" disabled title="정리한 화면을 되돌립니다">↩️ 되돌리기</button>
+          </div>
+        </div>
+
+        <div id="chat-list" class="chat-list" aria-live="polite" aria-relevant="additions">
+          <p id="chat-empty" class="empty">아직 대화가 없습니다.<br />아래에서 1회 질문을 보내거나 자동 회의를 시작해 보세요.</p>
+        </div>
+
+        <div class="chat-status" id="chat-status" role="status" aria-live="polite">
+          <span id="chat-mode-chip" class="mode-chip">💬 1회 질문</span>
+          <span id="chat-status-text">대기 중인 질문이 없습니다.</span>
+        </div>
+
+        <form id="chat-form" class="composer composer--chat" autocomplete="off">
+          <div class="mode-toggle" role="group" aria-label="질문 방식">
+            <button type="button" id="mode-single" class="mode-toggle__btn is-active" aria-pressed="true">💬 1회 질문</button>
+            <button type="button" id="mode-meeting" class="mode-toggle__btn" aria-pressed="false">🤝 자동 회의</button>
+          </div>
+
+          <div id="turns-row" class="turns" role="group" aria-label="회의 턴 수" hidden>
+            <span class="turns__label">턴 수</span>
+            <button type="button" class="pill is-active" data-turns="4" aria-pressed="true">4턴</button>
+            <button type="button" class="pill" data-turns="6" aria-pressed="false">6턴</button>
+            <button type="button" class="pill" data-turns="8" aria-pressed="false">8턴</button>
+          </div>
+
+          <label class="sr-only" for="chat-input">메시지</label>
+          <div class="composer__box">
+            <textarea id="chat-input" rows="2" maxlength="4000" placeholder="메타 뮤즈에게 물어볼 내용을 적어 주세요…"></textarea>
+            <button id="chat-send" type="submit" class="send-btn send-btn--round" aria-label="보내기">➤</button>
+          </div>
+          <p id="chat-guide" class="composer__guide">한 번 묻고 한 번 답합니다. 회의를 켜면 뮤즈와 피클이 번갈아 답합니다.</p>
+        </form>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="app.js"></script>
+</body>
+</html>
