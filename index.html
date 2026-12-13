@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>AI 비서실 · 피클 × 메타 뮤즈</title>
-  <meta name="description" content="피클과 메타 뮤즈가 함께 답하는 나의 AI 비서실" />
+  <title>AI 비서실 · 피클 다역 오피스 (@멘션)</title>
+  <meta name="description" content="피클 다역 오피스 — @멘션으로 AI를 불러 일을 나누는 나의 AI 비서실" />
   <meta name="robots" content="noindex, nofollow" />
   <meta name="theme-color" content="#1f2937" />
   <link rel="stylesheet" href="styles.css" />
@@ -13,9 +13,12 @@
   <!-- 로그인 게이트 -->
   <section id="login-screen" class="login" aria-labelledby="login-title">
     <div class="login__card">
-      <div class="login__mark" aria-hidden="true">🤖</div>
+      <div class="login__mark" aria-hidden="true">🎭</div>
       <h1 id="login-title">AI 비서실</h1>
-      <p class="login__sub">피클(Pickle) × 메타 뮤즈(Meta Muse)<br />4·6·8턴 자동 회의</p>
+      <p class="login__sub">
+        피클 다역 오피스 · <strong>@멘션</strong>으로 AI를 불러 일을 나눕니다<br />
+        4·6·8턴 자동 회의
+      </p>
       <div id="gsi-button" class="login__gsi"></div>
       <p id="login-status" class="login__status" role="status" aria-live="polite">Google 계정으로 로그인해 주세요.</p>
       <p id="login-setup" class="login__setup" hidden>
@@ -30,7 +33,7 @@
   <div id="app-screen" class="app" hidden>
     <header class="topbar">
       <div class="topbar__brand">
-        <span class="topbar__logo" aria-hidden="true">🤖</span>
+        <span class="topbar__logo" aria-hidden="true">🎭</span>
         <div>
           <h1>AI 비서실</h1>
           <p id="user-chip" class="topbar__user">—</p>
@@ -48,7 +51,7 @@
         🗂️ 비서실 지시
       </button>
       <button id="tab-chat" class="tab" role="tab" aria-selected="false" aria-controls="panel-chat" type="button">
-        💬 에이전트 채팅방
+        💬 오피스 채팅방
       </button>
     </nav>
 
@@ -56,23 +59,30 @@
       <!-- 1. 비서실 지시 -->
       <section id="panel-desk" class="panel is-active" role="tabpanel" aria-labelledby="tab-desk">
         <div class="panel__head">
-          <h2>비서실 지시</h2>
-          <p>한 번 묻고 한 번 답합니다. 답변이 화면에 나타나면 자동으로 읽음 처리됩니다.</p>
+          <h2>🗂️ 비서실 지시</h2>
+          <p>@멘션으로 부른 AI의 역할대로 답이 옵니다. 한 번 묻고 한 번 답합니다.</p>
+          <details class="role-help">
+            <summary>각 AI의 역할 보기</summary>
+            <ul>
+              <li><span class="mention mention--muse">@뮤즈</span> 기획·아이디어 (@Muse도 같은 AI)</li>
+              <li><span class="mention mention--antigravity">@Antigravity</span> 시스템 설계·구조</li>
+              <li><span class="mention mention--codex">@Codex</span> 코드·자동화</li>
+              <li><span class="mention mention--claude">@Claude</span> 글쓰기·분석</li>
+              <li><span class="mention mention--pickle">@피클</span> 실행·검증</li>
+              <li><span class="mention mention--all">@전체</span> 모두 함께</li>
+            </ul>
+          </details>
         </div>
 
         <form id="desk-form" class="composer composer--desk" autocomplete="off">
-          <div class="target" role="group" aria-label="대상 선택">
-            <button type="button" class="target__btn is-active" data-target="muse" aria-pressed="true">
-              <span class="dot dot--muse" aria-hidden="true"></span> 메타 뮤즈
-            </button>
-            <button type="button" class="target__btn" data-target="pickle" aria-pressed="false">
-              <span class="dot dot--pickle" aria-hidden="true"></span> 피클AI
-            </button>
-          </div>
+          <div id="desk-mention-bar" class="mention-bar" role="group" aria-label="부를 AI 선택"></div>
           <label class="sr-only" for="desk-input">지시 내용</label>
-          <textarea id="desk-input" rows="3" maxlength="4000" placeholder="메타 뮤즈에게 지시할 내용을 적어 주세요…"></textarea>
+          <div class="composer__field">
+            <textarea id="desk-input" rows="3" maxlength="4000" placeholder="예: @피클 내일 오후 병원 예약 확인해 줘"></textarea>
+            <div id="desk-mention-pop" class="mention-pop" role="listbox" aria-label="부를 AI 목록" hidden></div>
+          </div>
           <div class="composer__row">
-            <span id="desk-hint" class="composer__hint">기획·아이디어는 뮤즈, 실행은 피클에게.</span>
+            <span id="desk-hint" class="composer__hint">칩을 눌러 부를 AI를 고르세요.</span>
             <button id="desk-send" type="submit" class="send-btn">보내기</button>
           </div>
         </form>
@@ -85,11 +95,11 @@
         <p id="desk-empty" class="empty">아직 지시가 없습니다. 위에서 첫 지시를 보내 보세요.</p>
       </section>
 
-      <!-- 2. 에이전트 채팅방 -->
+      <!-- 2. 오피스 채팅방 -->
       <section id="panel-chat" class="panel" role="tabpanel" aria-labelledby="tab-chat" hidden>
         <div class="chat-head">
           <div class="chat-head__text">
-            <h2>에이전트 채팅방</h2>
+            <h2>🎭 피클 다역 오피스</h2>
             <p id="meeting-banner" class="meeting-banner" hidden></p>
           </div>
           <div class="chat-head__tools">
@@ -99,7 +109,7 @@
         </div>
 
         <div id="chat-list" class="chat-list" aria-live="polite" aria-relevant="additions">
-          <p id="chat-empty" class="empty">아직 대화가 없습니다.<br />아래에서 1회 질문을 보내거나 자동 회의를 시작해 보세요.</p>
+          <p id="chat-empty" class="empty">아직 대화가 없습니다.<br />@멘션으로 AI를 부르거나 자동 회의를 시작해 보세요.</p>
         </div>
 
         <div class="chat-status" id="chat-status" role="status" aria-live="polite">
@@ -120,12 +130,17 @@
             <button type="button" class="pill" data-turns="8" aria-pressed="false">8턴</button>
           </div>
 
+          <div id="chat-mention-bar" class="mention-bar" role="group" aria-label="부를 AI 선택"></div>
+
           <label class="sr-only" for="chat-input">메시지</label>
           <div class="composer__box">
-            <textarea id="chat-input" rows="2" maxlength="4000" placeholder="메타 뮤즈에게 물어볼 내용을 적어 주세요…"></textarea>
+            <div class="composer__field">
+              <textarea id="chat-input" rows="2" maxlength="4000" placeholder="예: @Codex 이 문장을 다듬어 줘"></textarea>
+              <div id="chat-mention-pop" class="mention-pop" role="listbox" aria-label="부를 AI 목록" hidden></div>
+            </div>
             <button id="chat-send" type="submit" class="send-btn send-btn--round" aria-label="보내기">➤</button>
           </div>
-          <p id="chat-guide" class="composer__guide">한 번 묻고 한 번 답합니다. 회의를 켜면 뮤즈와 피클이 번갈아 답합니다.</p>
+          <p id="chat-guide" class="composer__guide">한 번 묻고 한 번 답합니다. @멘션으로 부르면 그 AI의 역할대로 답해요.</p>
         </form>
       </section>
     </main>

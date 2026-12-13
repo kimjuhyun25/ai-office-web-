@@ -1,7 +1,8 @@
-/* AI 비서실 dashboard
+/* AI 비서실 dashboard — 피클 다역 오피스
  * - Google Identity Services login gate (session token in sessionStorage only)
  * - Tab 1 "비서실 지시": one-shot question + 25s polling + immediate ack
- * - Tab 2 "에이전트 채팅방": 28s feed sync, three-role bubbles, meeting toggle
+ * - Tab 2 "오피스 채팅방": 28s feed sync, three-role bubbles, meeting toggle
+ * - @멘션: 칩 버튼 + 자동완성 팝업 + 말풍선/지시 목록 강조 (역할 안내)
  */
 (() => {
   "use strict";
@@ -17,7 +18,6 @@
   const state = {
     session: null,
     tab: "desk",
-    target: "muse",
     chatMode: readStorage(CHAT_MODE_KEY) === "meeting" ? "meeting" : "single",
     meetingTurns: TURN_CHOICES.includes(Number(readStorage(CHAT_TURNS_KEY)))
       ? Number(readStorage(CHAT_TURNS_KEY))
@@ -123,6 +123,451 @@
         : mode === "is-busy"
         ? "동기화 중"
         : "연결 끊김";
+  }
+
+  // -------------------------------------------------------------- mentions
+
+  const MENTIONS = [
+    {
+      key: "muse",
+      label: "@뮤즈",
+      name: "뮤즈",
+      emoji: "🎨",
+      role: "기획·아이디어",
+      target: "muse",
+      aliases: ["뮤즈", "muse"],
+    },
+    {
+      key: "antigravity",
+      label: "@Antigravity",
+      name: "Antigravity",
+      emoji: "🛰️",
+      role: "시스템 설계·구조",
+      target: "muse",
+      aliases: ["antigravity"],
+    },
+    {
+      key: "codex",
+      label: "@Codex",
+      name: "Codex",
+      emoji: "💻",
+      role: "코드·자동화",
+      target: "pickle",
+      aliases: ["codex"],
+    },
+    {
+      key: "claude",
+      label: "@Claude",
+      name: "Claude",
+      emoji: "✍️",
+      role: "글쓰기·분석",
+      target: "muse",
+      aliases: ["claude"],
+    },
+    {
+      key: "pickle",
+      label: "@피클",
+      name: "피클",
+      emoji: "🥒",
+      role: "실행·검증",
+      target: "pickle",
+      aliases: ["피클", "pickle"],
+    },
+    {
+      key: "all",
+      label: "@전체",
+      name: "전체",
+      emoji: "🤝",
+      role: "모두 함께",
+      target: "muse",
+      aliases: ["전체", "모두"],
+    },
+  ];
+
+  const MENTION_BY_KEY = {};
+  const ALIAS_INDEX = new Map();
+  MENTIONS.forEach((meta) => {
+    MENTION_BY_KEY[meta.key] = meta;
+    meta.aliases.forEach((alias) => ALIAS_INDEX.set(alias.toLowerCase(), meta));
+  });
+
+  function escapeRegExp(text) {
+    return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  const ALIAS_ALTERNATION = Array.from(ALIAS_INDEX.keys())
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp)
+    .join("|");
+
+  // @뒤의 이름. 한글 이름은 조사가 바로 붙으므로(@뮤즈에게) 경계를 두지 않고,
+  // 영문 이름만 뒤에 영문·숫자가 이어지면 멘션으로 보지 않는다.
+  function mentionRe() {
+    return new RegExp(`@(${ALIAS_ALTERNATION})(?![A-Za-z0-9_])`, "gi");
+  }
+
+  function aliasRe(meta) {
+    if (!meta._re) {
+      const alternation = meta.aliases
+        .slice()
+        .sort((a, b) => b.length - a.length)
+        .map(escapeRegExp)
+        .join("|");
+      meta._re = new RegExp(`@(?:${alternation})(?![A-Za-z0-9_])`, "gi");
+    }
+    return meta._re;
+  }
+
+  function mentionMeta(alias) {
+    return ALIAS_INDEX.get(String(alias || "").toLowerCase()) || null;
+  }
+
+  function mentionsIn(text) {
+    const source = String(text || "");
+    const found = [];
+    const seen = {};
+    const re = mentionRe();
+    let match = re.exec(source);
+    while (match) {
+      const meta = mentionMeta(match[1]);
+      if (meta && !seen[meta.key]) {
+        seen[meta.key] = true;
+        found.push(meta);
+      }
+      match = re.exec(source);
+    }
+    return found;
+  }
+
+  // 부른 AI에 맞춰 릴레이 수신자(target)를 정한다. @전체는 뮤즈가 먼저 받는다.
+  function targetFor(text, fallback) {
+    const found = mentionsIn(text);
+    if (!found.length) return fallback || "muse";
+    const executor = found.some((meta) => meta.target === "pickle");
+    return executor ? "pickle" : "muse";
+  }
+
+  function mentionSummary(found) {
+    return found
+      .map((meta) => `${meta.label} ${meta.role}`)
+      .join(" · ");
+  }
+
+  // 텍스트를 안전하게(멘션만 span) 그린다.
+  function appendRichText(parent, text) {
+    const source = String(text || "");
+    const re = mentionRe();
+    let last = 0;
+    let match = re.exec(source);
+    if (!match) {
+      parent.textContent = source;
+      return;
+    }
+    while (match) {
+      const meta = mentionMeta(match[1]);
+      if (!meta) {
+        match = re.exec(source);
+        continue;
+      }
+      if (match.index > last) {
+        parent.appendChild(document.createTextNode(source.slice(last, match.index)));
+      }
+      const span = document.createElement("span");
+      span.className = `mention mention--${meta.key}`;
+      span.textContent = `@${match[1]}`;
+      span.title = `${meta.label} · ${meta.role}`;
+      parent.appendChild(span);
+      last = match.index + match[0].length;
+      match = re.exec(source);
+    }
+    if (last < source.length) {
+      parent.appendChild(document.createTextNode(source.slice(last)));
+    }
+  }
+
+  function mentionTag(meta, className) {
+    const tag = document.createElement("span");
+    tag.className = className;
+    tag.textContent = meta.label;
+    tag.title = meta.role;
+    return tag;
+  }
+
+  // --------------------------------------------------- mention composers
+
+  const composers = {};
+
+  function setCaret(textarea, position) {
+    try {
+      textarea.setSelectionRange(position, position);
+    } catch (error) {
+      /* ignore */
+    }
+  }
+
+  function fireInput(textarea) {
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function insertAtCursor(textarea, snippet) {
+    const value = textarea.value || "";
+    let start =
+      typeof textarea.selectionStart === "number" ? textarea.selectionStart : value.length;
+    let end = typeof textarea.selectionEnd === "number" ? textarea.selectionEnd : start;
+    if (start > end) {
+      const swap = start;
+      start = end;
+      end = swap;
+    }
+    const before = value.slice(0, start);
+    const after = value.slice(end);
+    const pad = before && !/\s$/.test(before) ? " " : "";
+    const insert = `${pad}${snippet}`;
+    textarea.value = before + insert + after;
+    setCaret(textarea, (before + insert).length);
+    return textarea.value;
+  }
+
+  function activeMentionQuery(textarea) {
+    const value = textarea.value || "";
+    const startPos =
+      typeof textarea.selectionStart === "number" ? textarea.selectionStart : value.length;
+    const endPos =
+      typeof textarea.selectionEnd === "number" ? textarea.selectionEnd : startPos;
+    if (startPos !== endPos) return null;
+    const before = value.slice(0, startPos);
+    const at = before.lastIndexOf("@");
+    if (at < 0) return null;
+    const token = before.slice(at + 1);
+    if (/[\s\u3000]/.test(token)) return null;
+    if (/[\n,;]/.test(token)) return null;
+    if (token.length > 14) return null;
+    return { query: token, start: at, caret: startPos };
+  }
+
+  function filterMentions(query) {
+    const needle = String(query || "").trim().toLowerCase();
+    if (!needle) return MENTIONS.slice();
+    return MENTIONS.filter((meta) => {
+      if (meta.label.toLowerCase().indexOf(needle) >= 0) return true;
+      return meta.aliases.some(
+        (alias) => alias.toLowerCase().indexOf(needle) >= 0
+      );
+    });
+  }
+
+  function buildChips(composer) {
+    const bar = composer.bar;
+    bar.replaceChildren();
+    MENTIONS.forEach((meta) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = `mention-chip mention-chip--${meta.key}`;
+      chip.dataset.mention = meta.key;
+      chip.title = `${meta.label} · ${meta.role}`;
+      chip.setAttribute("aria-pressed", "false");
+
+      const emoji = document.createElement("span");
+      emoji.className = "mention-chip__emoji";
+      emoji.textContent = meta.emoji;
+      emoji.setAttribute("aria-hidden", "true");
+
+      const label = document.createElement("span");
+      label.className = "mention-chip__label";
+      label.textContent = meta.label;
+
+      chip.append(emoji, label);
+      chip.addEventListener("click", () => toggleMention(composer, meta));
+      bar.appendChild(chip);
+    });
+  }
+
+  function markChips(composer) {
+    if (!composer || !composer.bar || !composer.textarea) return;
+    const found = mentionsIn(composer.textarea.value).map((meta) => meta.key);
+    Array.prototype.forEach.call(composer.bar.children, (chip) => {
+      const on = found.indexOf(chip.dataset.mention) >= 0;
+      chip.classList.toggle("is-active", on);
+      chip.setAttribute("aria-pressed", String(on));
+    });
+  }
+
+  function toggleMention(composer, meta) {
+    const textarea = composer.textarea;
+    const value = textarea.value || "";
+    const present = mentionsIn(value).some((item) => item.key === meta.key);
+
+    if (present) {
+      // 글에서 지운다. 한 번 더 누르면 취소된다는 것을 칩 색으로 보여 준다.
+      textarea.value = value
+        .replace(aliasRe(meta), "")
+        .replace(/[ \t]{2,}/g, " ")
+        .replace(/^[ \t]+/, "");
+      setCaret(textarea, textarea.value.length);
+    } else {
+      insertAtCursor(textarea, `${meta.label} `);
+    }
+    closeSuggest(composer);
+    fireInput(textarea);
+    textarea.focus();
+  }
+
+  function closeSuggest(composer) {
+    if (!composer) return;
+    composer.open = false;
+    composer.items = [];
+    composer.index = 0;
+    composer.ctx = null;
+    composer.pop.hidden = true;
+    composer.pop.replaceChildren();
+  }
+
+  function renderSuggest(composer) {
+    const pop = composer.pop;
+    pop.replaceChildren();
+    composer.items.forEach((meta, index) => {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = `mention-pop__item mention-pop__item--${meta.key}${
+        index === composer.index ? " is-active" : ""
+      }`;
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", String(index === composer.index));
+
+      const mark = document.createElement("span");
+      mark.className = "mention-pop__mark";
+      mark.textContent = meta.emoji;
+      mark.setAttribute("aria-hidden", "true");
+
+      const label = document.createElement("span");
+      label.className = "mention-pop__label";
+      label.textContent = meta.label;
+
+      const role = document.createElement("span");
+      role.className = "mention-pop__role";
+      role.textContent = meta.role;
+
+      item.append(mark, label, role);
+      // 입력창의 포커스를 잃지 않게 한다.
+      item.addEventListener("mousedown", (event) => event.preventDefault());
+      item.addEventListener("click", () => chooseSuggest(composer, meta));
+      pop.appendChild(item);
+    });
+    pop.hidden = false;
+    composer.open = true;
+  }
+
+  function syncSuggest(composer) {
+    const ctx = activeMentionQuery(composer.textarea);
+    if (!ctx) {
+      closeSuggest(composer);
+      return;
+    }
+    const items = filterMentions(ctx.query);
+    if (!items.length) {
+      closeSuggest(composer);
+      return;
+    }
+    composer.ctx = ctx;
+    composer.items = items;
+    composer.index = 0;
+    renderSuggest(composer);
+  }
+
+  function chooseSuggest(composer, meta) {
+    const ctx = composer.ctx;
+    if (!ctx) return;
+    const textarea = composer.textarea;
+    const value = textarea.value || "";
+    const before = value.slice(0, ctx.start);
+    const after = value.slice(ctx.caret);
+    const pad = before && !/\s$/.test(before) ? " " : "";
+    const insert = `${pad}${meta.label} `;
+    textarea.value = before + insert + after;
+    setCaret(textarea, (before + insert).length);
+    closeSuggest(composer);
+    fireInput(textarea);
+    textarea.focus();
+  }
+
+  function setupComposer(barId, popId, textareaId) {
+    const composer = {
+      bar: $(barId),
+      pop: $(popId),
+      textarea: $(textareaId),
+      items: [],
+      index: 0,
+      open: false,
+      ctx: null,
+    };
+    if (!composer.bar || !composer.pop || !composer.textarea) return composer;
+
+    buildChips(composer);
+
+    composer.textarea.addEventListener("input", () => {
+      syncSuggest(composer);
+    });
+
+    composer.textarea.addEventListener("keydown", (event) => {
+      if (!composer.open) return;
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        composer.index =
+          (composer.index + step + composer.items.length) % composer.items.length;
+        renderSuggest(composer);
+        return;
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault();
+        event.stopPropagation();
+        chooseSuggest(composer, composer.items[composer.index]);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeSuggest(composer);
+      }
+    });
+
+    composer.textarea.addEventListener("blur", () => {
+      window.setTimeout(() => closeSuggest(composer), 120);
+    });
+
+    return composer;
+  }
+
+  function applyMentionUi() {
+    const desk = composers.desk;
+    const chat = composers.chat;
+    if (!desk || !chat) return;
+
+    markChips(desk);
+    const deskFound = mentionsIn(desk.textarea.value);
+    if ($("desk-hint")) {
+      $("desk-hint").textContent = deskFound.length
+        ? `${mentionSummary(deskFound)}에게 전달`
+        : "칩을 눌러 부를 AI를 고르세요. 실행은 @피클, 기획은 @뮤즈.";
+    }
+
+    markChips(chat);
+    updateChatGuide();
+  }
+
+  function updateChatGuide() {
+    const chat = composers.chat;
+    if (!chat || !chat.textarea || !$("chat-guide")) return;
+    const found = mentionsIn(chat.textarea.value);
+    const lead = found.length ? `${mentionSummary(found)}에게 전달 · ` : "";
+    const meeting = state.chatMode === "meeting";
+    $("chat-guide").textContent = meeting
+      ? `${lead}회의는 뮤즈가 먼저 답하고 피클이 실행안으로 받아 ${state.meetingTurns}턴을 이어 갑니다.`
+      : found.length
+      ? `${lead}한 번 묻고 한 번 답합니다.`
+      : "한 번 묻고 한 번 답합니다. @멘션으로 부르면 그 AI의 역할대로 답해요.";
   }
 
   // ----------------------------------------------------------------- api
@@ -356,23 +801,6 @@
 
   // ------------------------------------------------------- desk (지시) tab
 
-  function setTarget(target) {
-    state.target = target === "pickle" ? "pickle" : "muse";
-    document.querySelectorAll(".target__btn").forEach((button) => {
-      const active = button.dataset.target === state.target;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-pressed", String(active));
-    });
-    $("desk-input").placeholder =
-      state.target === "pickle"
-        ? "피클AI에게 지시할 내용을 적어 주세요…"
-        : "메타 뮤즈에게 지시할 내용을 적어 주세요…";
-    $("desk-hint").textContent =
-      state.target === "pickle"
-        ? "실행·브라우저·메일·일정은 피클에게."
-        : "기획·아이디어·문구는 뮤즈에게.";
-  }
-
   async function refreshDesk() {
     if (!state.session) return;
     setSync("is-busy");
@@ -403,16 +831,24 @@
 
     items.forEach((item) => {
       const role = roleOf(item.source);
+      const called = mentionsIn(item.message);
+      const accent = called.length ? called[0].key : role.key;
       const card = document.createElement("article");
       card.className = "desk-card";
 
       const top = document.createElement("div");
       top.className = "desk-card__top";
 
-      const tag = document.createElement("span");
-      tag.className = `tag tag--${role.key}`;
-      tag.textContent = role.name;
-      top.appendChild(tag);
+      if (called.length) {
+        called.forEach((meta) => {
+          top.appendChild(mentionTag(meta, `tag tag--${meta.key}`));
+        });
+      } else {
+        const tag = document.createElement("span");
+        tag.className = `tag tag--${role.key}`;
+        tag.textContent = role.name;
+        top.appendChild(tag);
+      }
 
       const stateTag = document.createElement("span");
       stateTag.className =
@@ -427,19 +863,19 @@
 
       const question = document.createElement("p");
       question.className = "desk-q";
-      question.textContent = stripMeetingHeader(item.message);
+      appendRichText(question, stripMeetingHeader(item.message));
 
       const answer = document.createElement("div");
-      answer.className = `desk-a is-${role.key}`;
+      answer.className = `desk-a is-${accent}`;
 
       const label = document.createElement("span");
       label.className = "desk-a__label";
-      label.textContent = `${role.name}의 답변`;
+      label.textContent = called.length ? "부른 AI의 답변" : `${role.name}의 답변`;
       answer.appendChild(label);
 
       const answerText = document.createElement("p");
       if (item.status === "done" && item.reply) {
-        answerText.textContent = item.reply;
+        appendRichText(answerText, item.reply);
       } else {
         answerText.className = "desk-a__wait";
         answerText.textContent = "아직 답변이 없어요. 답변이 오면 여기에 나타납니다.";
@@ -475,14 +911,16 @@
       return;
     }
 
+    const target = targetFor(message, "muse");
     state.sending = true;
     $("desk-send").disabled = true;
     try {
       await api("/api/muse-chat/send", {
         method: "POST",
-        body: { message, target: state.target, meeting_turns: 1 },
+        body: { message, target, meeting_turns: 1 },
       });
       input.value = "";
+      applyMentionUi();
       toast("지시를 보냈어요. 답변이 오면 이 화면에 나타납니다.");
       refreshDesk();
     } catch (error) {
@@ -517,11 +955,9 @@
     const input = $("chat-input");
     input.placeholder = meeting
       ? `${state.meetingTurns}턴 회의로 이어갈 주제를 적어 주세요…`
-      : "메타 뮤즈에게 물어볼 내용을 적어 주세요…";
+      : "예: @Codex 이 문장을 다듬어 줘";
 
-    $("chat-guide").textContent = meeting
-      ? `주제를 보내면 뮤즈가 먼저 답하고, 피클이 실행안으로 받아 ${state.meetingTurns}턴을 이어 갑니다. 중간 답변은 배지로 접혀 보입니다.`
-      : "한 번 묻고 한 번 답합니다. 회의를 켜면 뮤즈와 피클이 번갈아 답합니다.";
+    updateChatGuide();
   }
 
   function setChatMode(mode) {
@@ -577,8 +1013,11 @@
     if (!visible.length && !state.clearedAt) {
       const empty = document.createElement("p");
       empty.className = "empty";
-      empty.innerHTML =
-        "아직 대화가 없습니다.<br />아래에서 1회 질문을 보내거나 자동 회의를 시작해 보세요.";
+      empty.textContent = "아직 대화가 없습니다.";
+      empty.appendChild(document.createElement("br"));
+      empty.appendChild(
+        document.createTextNode("@멘션으로 AI를 부르거나 자동 회의를 시작해 보세요.")
+      );
       fragment.appendChild(empty);
     }
 
@@ -595,6 +1034,7 @@
     const maxTurns = Number(item.max_turns) || 1;
     const turn = Number(item.turn_index) || 1;
     const badgeText = meeting ? `회의 ${turn}/${maxTurns}` : "";
+    const called = mentionsIn(item.message);
 
     if (meeting && turn > 1) {
       const relay = document.createElement("div");
@@ -622,10 +1062,27 @@
         text: item.reply,
         time: item.replied_at || item.created_at,
         badge: badgeText,
+        called,
       });
     } else {
-      appendTyping(fragment, responder, badgeText);
+      appendTyping(fragment, responder, badgeText, called);
     }
+  }
+
+  function appendCallLine(parent, called) {
+    if (!called || !called.length) return;
+    const line = document.createElement("span");
+    line.className = "msg__call";
+    line.appendChild(document.createTextNode("→ "));
+    called.forEach((meta, index) => {
+      if (index > 0) line.appendChild(document.createTextNode(" "));
+      const chip = document.createElement("span");
+      chip.className = `msg__call-chip msg__call-chip--${meta.key}`;
+      chip.textContent = meta.label;
+      chip.title = meta.role;
+      line.appendChild(chip);
+    });
+    parent.appendChild(line);
   }
 
   function appendBubble(fragment, options) {
@@ -652,6 +1109,7 @@
     time.textContent = timeLabel(options.time);
 
     meta.append(name, time);
+    appendCallLine(meta, options.called);
 
     const bubble = document.createElement("div");
     bubble.className = "bubble";
@@ -664,7 +1122,8 @@
     }
 
     const text = document.createElement("div");
-    text.textContent = options.text || "";
+    text.className = "bubble__text";
+    appendRichText(text, options.text || "");
     bubble.appendChild(text);
 
     body.append(meta, bubble);
@@ -672,7 +1131,7 @@
     fragment.appendChild(row);
   }
 
-  function appendTyping(fragment, responder, badgeText) {
+  function appendTyping(fragment, responder, badgeText, called) {
     const row = document.createElement("div");
     row.className = `msg msg--${responder.key}`;
 
@@ -693,6 +1152,7 @@
     hint.className = "msg__time";
     hint.textContent = "답변 준비 중";
     meta.append(name, hint);
+    appendCallLine(meta, called);
 
     const bubble = document.createElement("div");
     bubble.className = "bubble";
@@ -719,8 +1179,11 @@
 
     if (pending.length) {
       const latest = pending[pending.length - 1];
-      const responder = roleOf(latest.source);
-      statusText.textContent = `${responder.name}의 다음 답변을 기다려요.`;
+      const called = mentionsIn(latest.message);
+      const who = called.length
+        ? called.map((meta) => meta.label).join(" · ")
+        : roleOf(latest.source).name;
+      statusText.textContent = `${who}의 다음 답변을 기다려요.`;
     } else if (state.chatMode === "meeting") {
       statusText.textContent = `${state.meetingTurns}턴 회의를 시작할 수 있어요.`;
     } else {
@@ -756,6 +1219,8 @@
     }
 
     const meetingTurns = state.chatMode === "meeting" ? state.meetingTurns : 1;
+    // 자동 회의는 릴레이 규칙상 뮤즈가 1턴을 맡는다. 1회 질문은 부른 AI에게.
+    const target = meetingTurns > 1 ? "muse" : targetFor(message, "muse");
     state.sending = true;
     $("chat-send").disabled = true;
 
@@ -764,11 +1229,13 @@
         method: "POST",
         body: {
           message,
-          target: "muse",
+          target,
           meeting_turns: meetingTurns,
         },
       });
       input.value = "";
+      input.style.height = "auto";
+      applyMentionUi();
       if (meetingTurns > 1) {
         state.clearedAt = null;
         $("undo-btn").disabled = true;
@@ -811,8 +1278,12 @@
     $("tab-desk").addEventListener("click", () => switchTab("desk"));
     $("tab-chat").addEventListener("click", () => switchTab("chat"));
 
-    document.querySelectorAll(".target__btn").forEach((button) => {
-      button.addEventListener("click", () => setTarget(button.dataset.target));
+    composers.desk = setupComposer("desk-mention-bar", "desk-mention-pop", "desk-input");
+    composers.chat = setupComposer("chat-mention-bar", "chat-mention-pop", "chat-input");
+    applyMentionUi();
+
+    [$("desk-input"), $("chat-input")].forEach((textarea) => {
+      textarea.addEventListener("input", applyMentionUi);
     });
 
     $("desk-form").addEventListener("submit", sendDesk);
@@ -832,6 +1303,22 @@
     $("refresh-btn").addEventListener("click", () => {
       if (state.tab === "desk") refreshDesk();
       else refreshFeed();
+    });
+
+    document.addEventListener("pointerdown", (event) => {
+      ["desk", "chat"].forEach((key) => {
+        const composer = composers[key];
+        if (!composer || !composer.open) return;
+        const target = event.target;
+        if (
+          composer.textarea.contains(target) ||
+          composer.pop.contains(target) ||
+          composer.bar.contains(target)
+        ) {
+          return;
+        }
+        closeSuggest(composer);
+      });
     });
 
     document.addEventListener("visibilitychange", () => {
